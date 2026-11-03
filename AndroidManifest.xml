@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.smart.noholdtone"
-    android:versionCode="6"
-    android:versionName="4.2">
+    android:versionCode="11"
+    android:versionName="6.0-play">
 
-    <uses-sdk android:minSdkVersion="33" android:targetSdkVersion="33" />
+    <uses-sdk android:minSdkVersion="33" android:targetSdkVersion="36" />
 
     <!-- signature|appop; Telecom only binds non-UI InCallServices holding it. Granted by the
          COMPANION_DEVICE_WATCH role after pairing in the app (or: adb shell appops set
@@ -15,7 +15,8 @@
 
     <application
         android:label="@string/app_name"
-        android:icon="@android:drawable/sym_action_call">
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher">
 
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter>
