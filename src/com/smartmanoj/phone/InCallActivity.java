@@ -1,4 +1,4 @@
-package com.papputech.smartphone;
+package com.smartmanoj.phone;
 
 import android.app.Activity;
 import android.content.Context;
