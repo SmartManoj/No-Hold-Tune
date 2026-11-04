@@ -1,4 +1,4 @@
-package com.smart.noholdtone;
+package com.smart.phone;
 
 import android.app.Activity;
 import android.content.Context;

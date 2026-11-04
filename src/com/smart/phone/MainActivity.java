@@ -1,4 +1,4 @@
-package com.smart.noholdtone;
+package com.smart.phone;
 
 import android.app.Activity;
 import android.app.role.RoleManager;
@@ -21,7 +21,7 @@ import android.widget.TextView;
 
 /** Setup (become the default phone app), a dial pad (needed for the DIALER role), and the event log. */
 public class MainActivity extends Activity {
-    static final String PRIVACY_URL = "https://www.smartmanoj.com/no-hold-tune-privacy";
+    static final String PRIVACY_URL = "https://www.smartmanoj.com/smart-phone-privacy";
     private TextView checks, log;
     private Button makeDefault;
     private EditText number;
@@ -41,7 +41,7 @@ public class MainActivity extends Activity {
         about.setTextSize(15);
         about.setText("When the other person puts you on hold, your side holds too, so you don't hear "
                 + "their hold tune. When they come back, your side resumes automatically.\n\n"
-                + "Android only lets the default phone app follow calls, so No Hold Tune works as your "
+                + "Android only lets the default phone app follow calls, so Smart Phone works as your "
                 + "phone app (dial pad + call screen).\n");
         col.addView(about);
 
