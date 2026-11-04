@@ -1,4 +1,4 @@
-package com.smart.phone;
+package com.papputech.smartphone;
 
 import android.view.View;
 import android.view.WindowInsets;
