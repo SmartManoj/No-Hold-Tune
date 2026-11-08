@@ -14,7 +14,8 @@
     <application
         android:label="@string/app_name"
         android:icon="@mipmap/ic_launcher"
-        android:roundIcon="@mipmap/ic_launcher">
+        android:roundIcon="@mipmap/ic_launcher"
+        android:theme="@android:style/Theme.DeviceDefault.DayNight">
 
         <!-- Dial pad; DIAL filters (with and without tel:) are required for the DIALER role -->
         <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTop">
