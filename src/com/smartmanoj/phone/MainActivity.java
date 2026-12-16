@@ -41,7 +41,7 @@ public class MainActivity extends Activity {
         about.setTextSize(15);
         about.setText("When the other person puts you on hold, your side holds too, so you don't hear "
                 + "their hold tune. When they come back, your side resumes automatically.\n\n"
-                + "Android only lets the default phone app follow calls, so Smart Phone works as your "
+                + "Android only lets the default phone app follow calls, so NallaCaller works as your "
                 + "phone app (dial pad + call screen).\n");
         col.addView(about);
 
