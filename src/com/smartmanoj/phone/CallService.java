@@ -4,6 +4,11 @@ import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
+import android.content.SharedPreferences;
+import android.media.AudioAttributes;
+import android.media.AudioManager;
+import android.media.MediaPlayer;
+import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -56,6 +61,9 @@ public class CallService extends InCallService {
     private Boolean target; // side we're driving our call to: true = hold, false = active, null = idle
     private int tries;
     private long since;     // when the other side's event arrived
+    private MediaPlayer dialPlayer;
+    private boolean dialTuneActive;
+    private int dialTuneGen;
 
     private final Call.Callback callback = new Call.Callback() {
         @Override public void onConnectionEvent(Call call, String event, Bundle extras) {
@@ -74,6 +82,11 @@ public class CallService extends InCallService {
             log("call " + stateName(state));
             showCallNotification(call);
             refreshUi();
+            if (state == Call.STATE_DIALING || state == Call.STATE_CONNECTING) {
+                startDialTune();
+            } else {
+                stopDialTune();
+            }
             if (target != null && state == (target ? Call.STATE_HOLDING : Call.STATE_ACTIVE)) {
                 log((target ? "your side is on hold" : "your side resumed")
                         + " (" + (System.currentTimeMillis() - since) + " ms after their change, " + tries + " tries)");
@@ -115,11 +128,13 @@ public class CallService extends InCallService {
     @Override public void onCreate() {
         super.onCreate();
         instance = this;
+        restoreSavedCallVolume(); // recover if a previous call ended abnormally
         NotificationManager nm = getSystemService(NotificationManager.class);
         nm.createNotificationChannel(new NotificationChannel("call", "Calls", NotificationManager.IMPORTANCE_HIGH));
     }
 
     @Override public void onDestroy() {
+        stopDialTune();
         instance = null;
         super.onDestroy();
     }
@@ -127,16 +142,19 @@ public class CallService extends InCallService {
     @Override public void onCallAdded(Call call) {
         bound = true;
         current = call;
-        log("watching call (" + stateName(call.getDetails().getState()) + ")");
+        int state = call.getDetails().getState();
+        log("watching call (" + stateName(state) + ")");
         remoteHeld = false;
         call.registerCallback(callback);
         showCallNotification(call);
+        if (state == Call.STATE_DIALING || state == Call.STATE_CONNECTING) startDialTune();
         // Incoming calls surface through the full-screen notification; others open the screen directly.
-        if (call.getDetails().getState() != Call.STATE_RINGING) startActivity(InCallActivity.intent(this));
+        if (state != Call.STATE_RINGING) startActivity(InCallActivity.intent(this));
     }
 
     @Override public void onCallRemoved(Call call) {
         stop();
+        stopDialTune();
         call.unregisterCallback(callback);
         if (call == current) current = null;
         getSystemService(NotificationManager.class).cancel(2);
@@ -184,6 +202,95 @@ public class CallService extends InCallService {
 
     private boolean autoHold() {
         return getSharedPreferences("p", MODE_PRIVATE).getBoolean("auto_hold", true);
+    }
+
+    private void startDialTune() {
+        if (dialTuneActive) return;
+        SharedPreferences p = getSharedPreferences("p", MODE_PRIVATE);
+        if (!p.getBoolean("dial_tune_enabled", false)) return;
+        String uriStr = p.getString("dial_tune_uri", null);
+        if (uriStr == null || uriStr.isEmpty()) return;
+
+        dialTuneActive = true;
+        final int gen = ++dialTuneGen;
+
+        // Lower voice-call stream to its minimum so the network ringback is quiet or silent.
+        AudioManager am = getSystemService(AudioManager.class);
+        if (am != null && p.getInt("saved_call_vol", -1) < 0) {
+            try {
+                int cur = am.getStreamVolume(AudioManager.STREAM_VOICE_CALL);
+                int min = am.getStreamMinVolume(AudioManager.STREAM_VOICE_CALL);
+                p.edit().putInt("saved_call_vol", cur).apply();
+                am.setStreamVolume(AudioManager.STREAM_VOICE_CALL, min, 0);
+                log("dial tone muted (call vol " + cur + " -> " + min + ")");
+            } catch (Exception e) {
+                log("could not lower call vol: " + e.getMessage());
+            }
+        }
+
+        // Play the chosen song on STREAM_MUSIC so lowering STREAM_VOICE_CALL doesn't quiet it.
+        try {
+            MediaPlayer mp = new MediaPlayer();
+            mp.setAudioAttributes(new AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                    .build());
+            mp.setLooping(true);
+            mp.setDataSource(this, Uri.parse(uriStr));
+            mp.setOnPreparedListener(player -> {
+                if (dialTuneActive && gen == dialTuneGen) {
+                    player.start();
+                    log("dial song playing");
+                } else {
+                    player.release();
+                }
+            });
+            mp.setOnErrorListener((player, what, extra) -> {
+                log("dial song error " + what + "/" + extra);
+                if (gen == dialTuneGen) stopDialTune();
+                return true;
+            });
+            dialPlayer = mp;
+            mp.prepareAsync();
+        } catch (Exception e) {
+            log("dial song failed: " + e.getMessage());
+            stopDialTune();
+        }
+    }
+
+    private void stopDialTune() {
+        dialTuneGen++;
+        boolean wasActive = dialTuneActive;
+        dialTuneActive = false;
+        MediaPlayer mp = dialPlayer;
+        dialPlayer = null;
+        if (mp != null) {
+            try {
+                if (mp.isPlaying()) mp.stop();
+            } catch (Exception ignored) {
+            }
+            try {
+                mp.release();
+            } catch (Exception ignored) {
+            }
+            if (wasActive) log("dial song stopped");
+        }
+        restoreSavedCallVolume();
+    }
+
+    private void restoreSavedCallVolume() {
+        SharedPreferences p = getSharedPreferences("p", MODE_PRIVATE);
+        int saved = p.getInt("saved_call_vol", -1);
+        if (saved < 0) return;
+        p.edit().putInt("saved_call_vol", -1).apply();
+        AudioManager am = getSystemService(AudioManager.class);
+        if (am == null) return;
+        try {
+            am.setStreamVolume(AudioManager.STREAM_VOICE_CALL, saved, 0);
+            log("call vol restored to " + saved);
+        } catch (Exception e) {
+            log("could not restore call vol: " + e.getMessage());
+        }
     }
 
 }
