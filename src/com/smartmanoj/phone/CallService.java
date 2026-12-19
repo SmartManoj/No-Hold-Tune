@@ -18,7 +18,9 @@ import android.telecom.InCallService;
 import java.text.SimpleDateFormat;
 import java.util.ArrayDeque;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.Locale;
+import java.util.Map;
 
 /**
  * The default-dialer InCallService (Play-compliant: the app holds the DIALER role, no restricted
@@ -64,6 +66,8 @@ public class CallService extends InCallService {
     private MediaPlayer dialPlayer;
     private boolean dialTuneActive;
     private int dialTuneGen;
+    private final Map<Integer, Integer> savedRouteVols = new HashMap<>();
+    private boolean callStreamMuted;
 
     private final Call.Callback callback = new Call.Callback() {
         @Override public void onConnectionEvent(Call call, String event, Bundle extras) {
@@ -84,6 +88,8 @@ public class CallService extends InCallService {
             refreshUi();
             if (state == Call.STATE_DIALING || state == Call.STATE_CONNECTING) {
                 startDialTune();
+                android.telecom.CallAudioState a = getCallAudioState();
+                if (dialTuneActive && a != null) lowerCallVolumeForRoute(a.getRoute());
             } else {
                 stopDialTune();
             }
@@ -163,6 +169,7 @@ public class CallService extends InCallService {
     }
 
     @Override public void onCallAudioStateChanged(android.telecom.CallAudioState state) {
+        if (dialTuneActive && state != null) lowerCallVolumeForRoute(state.getRoute());
         refreshUi();
     }
 
@@ -214,19 +221,9 @@ public class CallService extends InCallService {
         dialTuneActive = true;
         final int gen = ++dialTuneGen;
 
-        // Lower voice-call stream to its minimum so the network ringback is quiet or silent.
-        AudioManager am = getSystemService(AudioManager.class);
-        if (am != null && p.getInt("saved_call_vol", -1) < 0) {
-            try {
-                int cur = am.getStreamVolume(AudioManager.STREAM_VOICE_CALL);
-                int min = am.getStreamMinVolume(AudioManager.STREAM_VOICE_CALL);
-                p.edit().putInt("saved_call_vol", cur).apply();
-                am.setStreamVolume(AudioManager.STREAM_VOICE_CALL, min, 0);
-                log("dial tone muted (call vol " + cur + " -> " + min + ")");
-            } catch (Exception e) {
-                log("could not lower call vol: " + e.getMessage());
-            }
-        }
+        // Lower voice-call stream to its minimum for the active route so network ringback is quiet.
+        android.telecom.CallAudioState audioState = getCallAudioState();
+        lowerCallVolumeForRoute(audioState != null ? audioState.getRoute() : 0);
 
         // Play the chosen song on STREAM_MUSIC so lowering STREAM_VOICE_CALL doesn't quiet it.
         try {
@@ -278,16 +275,55 @@ public class CallService extends InCallService {
         restoreSavedCallVolume();
     }
 
-    private void restoreSavedCallVolume() {
-        SharedPreferences p = getSharedPreferences("p", MODE_PRIVATE);
-        int saved = p.getInt("saved_call_vol", -1);
-        if (saved < 0) return;
-        p.edit().putInt("saved_call_vol", -1).apply();
+    private void lowerCallVolumeForRoute(int route) {
+        if (!dialTuneActive) return;
         AudioManager am = getSystemService(AudioManager.class);
         if (am == null) return;
         try {
+            int cur = am.getStreamVolume(AudioManager.STREAM_VOICE_CALL);
+            int min = am.getStreamMinVolume(AudioManager.STREAM_VOICE_CALL);
+            SharedPreferences p = getSharedPreferences("p", MODE_PRIVATE);
+            if (!savedRouteVols.containsKey(route)) {
+                savedRouteVols.put(route, cur);
+                p.edit().putInt("saved_call_vol", cur).apply();
+            }
+            if (cur > min) {
+                am.setStreamVolume(AudioManager.STREAM_VOICE_CALL, min, 0);
+                log("dial tone lowered route=" + route + " (call vol " + cur + " -> " + min + ")");
+            }
+            am.adjustStreamVolume(AudioManager.STREAM_VOICE_CALL, AudioManager.ADJUST_MUTE, 0);
+            boolean muted = am.isStreamMute(AudioManager.STREAM_VOICE_CALL);
+            if (muted != callStreamMuted) {
+                callStreamMuted = muted;
+                log("call stream muted=" + muted + " (route=" + route + ")");
+            }
+        } catch (Exception e) {
+            log("could not lower call vol: " + e.getMessage());
+        }
+    }
+
+    private void restoreSavedCallVolume() {
+        AudioManager am = getSystemService(AudioManager.class);
+        if (am != null && callStreamMuted) {
+            try {
+                am.adjustStreamVolume(AudioManager.STREAM_VOICE_CALL, AudioManager.ADJUST_UNMUTE, 0);
+                callStreamMuted = false;
+                log("call stream unmuted");
+            } catch (Exception ignored) {
+            }
+        }
+        SharedPreferences p = getSharedPreferences("p", MODE_PRIVATE);
+        android.telecom.CallAudioState a = getCallAudioState();
+        int route = a != null ? a.getRoute() : 0;
+        Integer routeSaved = savedRouteVols.get(route);
+        savedRouteVols.clear();
+        int saved = routeSaved != null ? routeSaved : p.getInt("saved_call_vol", -1);
+        if (saved < 0) return;
+        p.edit().putInt("saved_call_vol", -1).apply();
+        if (am == null) return;
+        try {
             am.setStreamVolume(AudioManager.STREAM_VOICE_CALL, saved, 0);
-            log("call vol restored to " + saved);
+            log("call vol restored to " + saved + " (route=" + route + ")");
         } catch (Exception e) {
             log("could not restore call vol: " + e.getMessage());
         }
